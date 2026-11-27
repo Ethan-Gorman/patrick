@@ -3,11 +3,16 @@
 	Granny-style brain for Patrick the hare. One instance per Patrick model.
 
 	States:
-	  Patrol - wanders between the parts in Workspace.Waypoints
+	  Patrol - usually "hunts": heads for a random spot near a player (HuntChance), otherwise
+	           wanders between the parts in Workspace.Waypoints
 	  Chase  - can see a player: paths toward them, recomputing every RepathInterval
-	  Search - lost sight: walks to the last seen spot, looks around, then goes back to Patrol
+	  Search - lost sight (or heard someone sprinting): goes to that spot, looks around,
+	           then goes back to Patrol
 
-	Touching a player kills them (they respawn as normal) and Patrick goes back to patrolling.
+	Touching a player triggers a jumpscare on their screen (Remotes.Jumpscare), then they die
+	and respawn as normal while Patrick goes back to patrolling.
+	Players inside a safe zone (ReplicatedStorage.Shared.SafeZones) can't be seen or caught,
+	and pathfinding treats safe zones as off-limits.
 	All the numbers live in ReplicatedStorage.Config.PatrickConfig.
 ]]
 
@@ -17,12 +22,16 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Config.PatrickConfig)
+local SafeZones = require(ReplicatedStorage.Shared.SafeZones)
+local MazeNav = require(script.Parent.MazeNav)
+local JumpscareEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Jumpscare")
 
 local THINK_INTERVAL = 0.1 -- seconds between AI decisions
-local WAYPOINT_REACHED = 2.5 -- horizontal studs to count a path waypoint as reached
+local WAYPOINT_REACHED = 1.5 -- horizontal studs to count a path waypoint as reached (bigger = cuts corners into walls)
 local DIRECT_CHASE_RANGE = 12 -- inside this (with line of sight) he runs straight at you
-local STUCK_TIME = 3 -- seconds without progress before giving up on a destination
+local STUCK_TIME = 1.5 -- seconds without progress before giving up on a destination (e.g. snagged on a wall corner)
 local LOOK_SWITCH_TIME = 1.2 -- seconds per left/right sweep while searching
+local NEAR_PATH_RANGE = 30 -- beyond this, route through the maze layout (MazeNav) first
 
 local STATE_SPEEDS = {
 	Patrol = Config.PatrolSpeed,
@@ -36,15 +45,16 @@ local function flatDistance(a: Vector3, b: Vector3): number
 	return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
 end
 
--- Returns the player's character parts if they're alive, otherwise nil.
-local function getLiveCharacter(player: Player)
+-- Returns the player's character parts if they're alive, not in a safe zone and not already
+-- being caught, otherwise nil.
+local function getTargetableCharacter(player: Player)
 	local character = player.Character
-	if not character then
+	if not character or player:GetAttribute("Caught") then
 		return nil
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local root = character:FindFirstChild("HumanoidRootPart")
-	if humanoid and root and humanoid.Health > 0 then
+	if humanoid and root and humanoid.Health > 0 and not SafeZones.Contains(root.Position) then
 		return character, humanoid, root
 	end
 	return nil
@@ -80,11 +90,14 @@ function PatrickAI.new(model: Model)
 		AgentHeight = Config.AgentHeight,
 		AgentCanJump = false,
 		WaypointSpacing = 4,
+		Costs = { SafeZone = math.huge }, -- never path through safe rooms
 	})
 	self.Waypoints = nil -- list of Vector3 to walk through; nil = nowhere to go
 	self.WaypointIndex = 1
 	self.LastRepath = 0
 	self.LastPatrolPoint = nil
+	self.PatrolGoalTime = 0
+	self.LastHeard = 0
 	self.ProgressPosition = nil
 	self.ProgressTime = 0
 
@@ -95,6 +108,12 @@ function PatrickAI.new(model: Model)
 	self.RayParams = RaycastParams.new()
 	self.RayParams.FilterType = Enum.RaycastFilterType.Exclude
 	self.RayParams.FilterDescendantsInstances = { model }
+
+	-- "Is this spot open floor?" checks for hunting: only solid parts count
+	self.OverlapParams = OverlapParams.new()
+	self.OverlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	self.OverlapParams.FilterDescendantsInstances = { model }
+	self.OverlapParams.RespectCanCollide = true
 
 	return self
 end
@@ -156,6 +175,10 @@ function PatrickAI:SetState(newState: string)
 	self:Log(self.State or "(start)", "->", newState)
 
 	self.State = newState
+	self.Model:SetAttribute("State", newState) -- read by clients (music, etc.)
+	if newState ~= "Chase" then
+		self.Model:SetAttribute("TargetUserId", 0)
+	end
 	self.LookUntil = nil
 	self.Humanoid.AutoRotate = true
 	self.Humanoid.WalkSpeed = STATE_SPEEDS[newState]
@@ -190,6 +213,7 @@ function PatrickAI:Think(now: number)
 			self.LastRepath = 0 -- path immediately
 		end
 		self.LastSeenPosition = seenPosition
+		self.Model:SetAttribute("TargetUserId", player.UserId)
 
 		if (seenPosition - self.Root.Position).Magnitude <= DIRECT_CHASE_RANGE then
 			-- Close and in plain view: skip pathfinding and lunge straight at them
@@ -203,6 +227,16 @@ function PatrickAI:Think(now: number)
 		self:SetState("Search")
 		self:Log("lost sight, searching")
 		self:PathTo(self.LastSeenPosition)
+	elseif now - self.LastHeard >= 1 and self:ListenForPlayers() then
+		-- HEARD someone sprinting: go and investigate (Search handles the looking around)
+		local heardAt = self:ListenForPlayers()
+		self.LastHeard = now
+		self:Log("heard something")
+		self:SetState("Search")
+		self.LookUntil = nil -- restart the search if he was already searching
+		self.Humanoid.AutoRotate = true
+		self.LastSeenPosition = heardAt
+		self:PathTo(heardAt)
 	elseif self.State == "Search" then
 		if self.LookUntil then
 			if now >= self.LookUntil then
@@ -217,12 +251,9 @@ function PatrickAI:Think(now: number)
 			self.Humanoid:MoveTo(self.Root.Position)
 		end
 	else
-		-- PATROL: pick a new waypoint whenever we reach the last one
-		if self:HasArrived() then
-			local point = self:PickPatrolPoint()
-			if point then
-				self:PathTo(point)
-			end
+		-- PATROL: new goal when we arrive, or periodically re-aim at where players are now
+		if self:HasArrived() or now - self.PatrolGoalTime >= Config.HuntRetargetTime then
+			self:PickPatrolGoal(now)
 		end
 	end
 
@@ -243,14 +274,18 @@ function PatrickAI:FindVisiblePlayer(): (Player?, Vector3?)
 
 	local bestPlayer, bestPosition, bestDistance = nil, nil, math.huge
 	for _, player in Players:GetPlayers() do
-		local character, _, root = getLiveCharacter(player)
+		local character, _, root = getTargetableCharacter(player)
 		if not character then
 			continue
 		end
 
 		local offset = root.Position - eye
 		local distance = offset.Magnitude
-		if distance > Config.SightRange or distance >= bestDistance then
+		local range = Config.SightRange
+		if player:GetAttribute("Crawling") then
+			range *= Config.CrawlSightMultiplier -- low to the ground = harder to spot
+		end
+		if distance > range or distance >= bestDistance then
 			continue
 		end
 
@@ -279,6 +314,26 @@ function PatrickAI:FindVisiblePlayer(): (Player?, Vector3?)
 	return bestPlayer, bestPosition
 end
 
+-- Hearing: returns where the closest audible (fast-moving) player is, if any.
+function PatrickAI:ListenForPlayers(): Vector3?
+	if Config.HearingRange <= 0 then
+		return nil
+	end
+	local closest, closestDistance = nil, Config.HearingRange
+	for _, player in Players:GetPlayers() do
+		local character, _, root = getTargetableCharacter(player)
+		if character then
+			local velocity = root.AssemblyLinearVelocity
+			local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+			local distance = (root.Position - self.Root.Position).Magnitude
+			if speed >= Config.HearSpeed and distance <= closestDistance then
+				closest, closestDistance = root.Position, distance
+			end
+		end
+	end
+	return closest
+end
+
 ---------------------------------------------------------------------------
 -- Navigation
 ---------------------------------------------------------------------------
@@ -289,24 +344,82 @@ function PatrickAI:SetWaypoints(list)
 	self.ProgressPosition = nil -- reset stuck detection
 end
 
--- Computes a path to goal. If pathfinding fails, falls back to walking straight there.
-function PatrickAI:PathTo(goal: Vector3)
+-- Computes a path to goal. Returns the waypoint positions, or nil if there's no full path.
+function PatrickAI:TryPath(goal: Vector3): { Vector3 }?
 	local ok = pcall(function()
 		self.Path:ComputeAsync(self.Root.Position, goal)
 	end)
-
+	if not ok or self.Path.Status ~= Enum.PathStatus.Success then
+		return nil
+	end
 	local list = {}
-	if ok and self.Path.Status == Enum.PathStatus.Success then
-		for i, waypoint in self.Path:GetWaypoints() do
-			if i > 1 then -- first waypoint is where he's standing
-				table.insert(list, waypoint.Position)
+	for i, waypoint in self.Path:GetWaypoints() do
+		if i > 1 then -- first waypoint is where he's standing
+			table.insert(list, waypoint.Position)
+		end
+	end
+	return #list > 0 and list or nil
+end
+
+-- Best route to goal. Roblox pathfinding gives up on long routes through this maze, so for
+-- anything more than a couple of cells away we route through the maze layout instead
+-- (MazeNav); up close, pathfinding handles exact positions and furniture better.
+function PatrickAI:FindRoute(goal: Vector3): { Vector3 }?
+	if (goal - self.Root.Position).Magnitude > NEAR_PATH_RANGE then
+		return MazeNav.Route(self.Root.Position, goal) or self:TryPath(goal)
+	end
+	return self:TryPath(goal) or MazeNav.Route(self.Root.Position, goal)
+end
+
+-- Paths to goal. If no route is found, falls back to walking straight there.
+function PatrickAI:PathTo(goal: Vector3)
+	self:SetWaypoints(self:FindRoute(goal) or { goal })
+end
+
+-- "Director": find a reachable spot near a random exposed player and return the path there.
+-- He only gets a rough idea (HuntOffsetMin..Max away), not your exact position.
+function PatrickAI:FindHuntPath(): { Vector3 }?
+	local targets = {}
+	for _, player in Players:GetPlayers() do
+		local character, _, root = getTargetableCharacter(player)
+		if character then
+			table.insert(targets, root.Position)
+		end
+	end
+	if #targets == 0 then
+		return nil
+	end
+
+	local target = targets[rng:NextInteger(1, #targets)]
+	for _ = 1, 5 do
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local distance = rng:NextNumber(Config.HuntOffsetMin, Config.HuntOffsetMax)
+		local point = Vector3.new(target.X + math.cos(angle) * distance, self.Root.Position.Y, target.Z + math.sin(angle) * distance)
+		-- skip spots inside walls or safe rooms; TryPath rejects spots outside the maze
+		if #workspace:GetPartBoundsInRadius(point, 1.5, self.OverlapParams) == 0 and not SafeZones.Contains(point) then
+			local path = self:FindRoute(point)
+			if path then
+				return path
 			end
 		end
 	end
-	if #list == 0 then
-		list = { goal }
+	return nil
+end
+
+function PatrickAI:PickPatrolGoal(now: number)
+	self.PatrolGoalTime = now
+	if rng:NextNumber() < Config.HuntChance then
+		local path = self:FindHuntPath()
+		if path then
+			self:Log("hunting near a player")
+			self:SetWaypoints(path)
+			return
+		end
 	end
-	self:SetWaypoints(list)
+	local point = self:PickPatrolPoint()
+	if point then
+		self:PathTo(point)
+	end
 end
 
 function PatrickAI:HasArrived(): boolean
@@ -385,7 +498,7 @@ end
 -- Backup for Touched, which can miss when both are moving fast.
 function PatrickAI:CheckCatchDistance()
 	for _, player in Players:GetPlayers() do
-		local character, _, root = getLiveCharacter(player)
+		local character, _, root = getTargetableCharacter(player)
 		if character and (root.Position - self.Root.Position).Magnitude <= Config.CatchDistance then
 			self:Catch(player)
 		end
@@ -393,13 +506,22 @@ function PatrickAI:CheckCatchDistance()
 end
 
 function PatrickAI:Catch(player: Player)
-	local character, humanoid = getLiveCharacter(player)
+	local character, humanoid, root = getTargetableCharacter(player)
 	if not character then
 		return
 	end
 
 	self:Log("caught", player.Name)
-	humanoid.Health = 0 -- Roblox respawns them after Players.RespawnTime
+	-- Freeze them and play the jumpscare on their screen, then kill them
+	player:SetAttribute("Caught", true)
+	root.Anchored = true
+	JumpscareEvent:FireClient(player, self.Model)
+	task.delay(Config.JumpscareDuration, function()
+		if humanoid.Parent then
+			humanoid.Health = 0 -- Roblox respawns them after Players.RespawnTime
+		end
+		player:SetAttribute("Caught", false)
+	end)
 
 	self.CaughtUntil = os.clock() + Config.CatchCooldown
 	self:SetState("Patrol")

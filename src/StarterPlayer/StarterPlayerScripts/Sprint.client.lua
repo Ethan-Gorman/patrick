@@ -69,7 +69,8 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local moving = humanoid.MoveDirection.Magnitude > 0.1
-	local sprinting = wantsSprint and moving and not exhausted
+	local crawling = player:GetAttribute("Crawling") == true -- set by MovementService
+	local sprinting = wantsSprint and moving and not exhausted and not crawling
 
 	if sprinting then
 		stamina = math.max(0, stamina - Config.StaminaDrain * dt)
@@ -88,6 +89,8 @@ RunService.RenderStepped:Connect(function(dt)
 	-- Speed
 	if sprinting then
 		humanoid.WalkSpeed = Config.SprintSpeed
+	elseif crawling then
+		humanoid.WalkSpeed = Config.CrawlSpeed
 	elseif exhausted then
 		humanoid.WalkSpeed = Config.ExhaustedSpeed
 	else

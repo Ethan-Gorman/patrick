@@ -17,6 +17,10 @@ local PlayerConfig = {
 	StaminaRegenDelay = 1, -- seconds after you stop sprinting before regen starts
 	ExhaustedRecoverAt = 30, -- once empty, you can't sprint again until stamina reaches this
 
+	-- Crawling (C / Ctrl): fits through crawl vents, silent, harder for Patrick to spot
+	CrawlSpeed = 7,
+	CrawlHeightScale = 0.5, -- body height while crawling (R15 avatars); vents are 3.4 studs tall
+
 	-- Camera
 	NormalFov = 70,
 	SprintFov = 80, -- slight zoom-out while sprinting for a sense of speed
