@@ -25,6 +25,25 @@ A Roblox jump-scare horror game in the style of Granny. You're trapped in a pitc
   - crawl through vents (Patrick can't fit, and it's harder for him to spot you)
   - climb through smashed gaps in walls
 - **Objective:** a shared lettuce counter, an exit door that opens at 4/4, and an escape screen.
+- **Rounds:**
+  - The escape screen shows your time and how many times you were caught.
+  - Once everyone has escaped, the round resets: the lettuce comes back, the door shuts, Patrick respawns and everyone starts again.
+- **Menus:**
+  - a main menu with a camera drifting through the maze, How to Play and Settings (music and sound-effect volume), plus a BETA tag
+  - an in-game pause menu (M)
+  - a "PATRICK GOT YOU" death screen
+- **Sound effects:**
+  - a scream when you're caught
+  - Patrick's 3D footsteps, so you can hear him coming
+  - a heartbeat that speeds up as he gets closer
+  - a sting when he spots you
+  - lettuce crunch, the door, the escape jingle, fluorescent hum, TV static and button clicks
+
+## Map
+
+Where the lettuce, safe rooms and shortcuts are (viewed from above, with the start at the top):
+
+![Lettuce map](docs/lettuce-map.png)
 
 ## Controls
 
@@ -34,6 +53,7 @@ A Roblox jump-scare horror game in the style of Granny. You're trapped in a pitc
 | Shift (hold) | Sprint |
 | C / Ctrl | Crawl (toggle) |
 | E (hold) | Climb through a gap |
+| M | Menu |
 
 Mobile and gamepad get on-screen buttons and equivalents.
 
@@ -43,9 +63,10 @@ Mobile and gamepad get on-screen buttons and equivalents.
 - [x] Maze, decoration, lighting, music
 - [x] Lettuce, exit door, escape
 - [x] Sprint, crawl, climb
-- [ ] Round reset (lettuce and door currently stay collected/open until the server restarts)
-- [ ] Menus
-- [ ] Sound effects (pickups, door)
+- [x] Round reset
+- [x] Menus (main, pause, how to play, settings, death screen)
+- [x] Sound effects
+- [ ] Saving settings between sessions (they currently reset when you rejoin)
 
 ## Opening it
 
@@ -54,15 +75,15 @@ Open `Place2.rbxl` in Roblox Studio. The `.rbxl` is the source of truth. `src/` 
 ## Layout
 
 ```
-ReplicatedStorage/Config/        PatrickConfig, PlayerConfig, MusicConfig  <- all the tuning numbers
-ReplicatedStorage/Shared/        SafeZones (shared server/client check)
-ReplicatedStorage/Remotes/       Jumpscare, SetCrawl
+ReplicatedStorage/Config/        PatrickConfig, PlayerConfig, MusicConfig, SoundConfig  <- all the tuning numbers & sound ids
+ReplicatedStorage/Shared/        SafeZones (shared server/client check), Sfx (sound helper)
+ReplicatedStorage/Remotes/       Jumpscare, SetCrawl, StartGame
 ServerScriptService/NPC/         PatrickController, PatrickAI, MazeNav
-ServerScriptService/Game/        ObjectiveService (lettuce/exit), MovementService (crawl/climb)
+ServerScriptService/Game/        RoundService (menu -> play, lettuce, exit, escape, round reset), MovementService (crawl/climb)
 ServerStorage/NPCs/Patrick       Patrick template
 ServerStorage/Maze/              MazeLayout (data), MazeBuilder, PropFactory  <- level generator
 StarterPlayer/StarterPlayerScripts/
-                                 Sprint, Crawl, HUD, TunnelVision, Jumpscare, Music, MazeAmbience
+                                 Menus, HUD, Sprint, Crawl, TunnelVision, Jumpscare, Music, SoundEffects, MazeAmbience
 StarterGui/                      HUD, StaminaGui
 ```
 
@@ -86,3 +107,5 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 ## Credits
 
 Music: free Roblox-licensed tracks from the Creator Store ("Low Drone 19" and "The Fear Within" by APM, and "Horror Chase").
+
+Sound effects: free Creator Store audio, from ProSoundEffects, APM, DistroKid and community uploads. The full list of asset IDs is in `ReplicatedStorage/Config/SoundConfig`.

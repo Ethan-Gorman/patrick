@@ -2,7 +2,7 @@
 	Jumpscare (client-side)
 	When Patrick catches you, the server fires Remotes.Jumpscare with his model.
 	We show a full-screen close-up of his face (a copy of him in a ViewportFrame) that
-	lunges at the camera and shakes, with a red flash and a loud "PATRICK!".
+	lunges at the camera and shakes, with a red flash and a scream (SoundConfig.Scream).
 	The server kills the character after PatrickConfig.JumpscareDuration.
 ]]
 
@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Config.PatrickConfig)
+local Sfx = require(ReplicatedStorage.Shared.Sfx)
 local JumpscareEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Jumpscare")
 
 local player = Players.LocalPlayer
@@ -52,12 +53,7 @@ local function playJumpscare(patrick: Model?)
 
 	-- Copy Patrick into the viewport, facing -Z at the origin
 	local headPosition = Vector3.new(0, 5, 0)
-	local soundId = Config.JumpscareSoundId
 	if patrick and patrick.PrimaryPart then
-		local call = patrick.PrimaryPart:FindFirstChild("PatrickCall")
-		if soundId == "" and call then
-			soundId = call.SoundId
-		end
 		local copy = patrick:Clone()
 		if copy then
 			for _, d in copy:GetDescendants() do
@@ -89,14 +85,11 @@ local function playJumpscare(patrick: Model?)
 	black.Parent = gui
 
 	-- Scream
-	if soundId ~= "" then
-		local scream = Instance.new("Sound")
-		scream.SoundId = soundId
-		scream.Volume = 4
-		scream.PlaybackSpeed = 1.12
-		scream.Parent = gui
-		scream:Play()
+	local scream = Sfx.Make("Scream", gui)
+	if Config.JumpscareSoundId ~= "" then
+		scream.SoundId = Config.JumpscareSoundId
 	end
+	scream:Play()
 
 	local rng = Random.new()
 	local start = os.clock()

@@ -36,7 +36,7 @@ local PatrickConfig = {
 	CatchDistance = 4, -- backup distance check in case Touched misses
 	CatchCooldown = 3, -- seconds he stands still after catching someone
 	JumpscareDuration = 1.6, -- seconds of jumpscare before the caught player dies
-	JumpscareSoundId = "", -- leave empty to use his "Patrick!" call; or paste a scream id
+	JumpscareSoundId = "", -- empty = the Scream in SoundConfig; or paste another id here
 
 	-- "Patrick!" call
 	CallIntervalMin = 20,

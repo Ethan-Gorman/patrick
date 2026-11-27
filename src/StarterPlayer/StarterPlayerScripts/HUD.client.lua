@@ -4,7 +4,8 @@
 	  - lettuce counter (ReplicatedStorage.GameState attributes)
 	  - pop-up messages when lettuce is found / the exit opens
 	  - "SAFE" indicator while you're in a safe zone
-	  - "You escaped!" screen (player attribute Escaped)
+	  - "You escaped!" screen (player attribute Escaped) with your time, how many times you were
+	    caught, and who you're waiting for / when the next round starts
 ]]
 
 local Players = game:GetService("Players")
@@ -70,11 +71,45 @@ end)
 
 -- Escape screen ----------------------------------------------------------
 
+local subtitle = escapedScreen:WaitForChild("Subtitle") :: TextLabel
+subtitle.Size = UDim2.new(0.9, 0, 0, 60)
+subtitle.TextWrapped = true
+
+local function formatTime(seconds: number): string
+	return string.format("%d:%02d", math.floor(seconds / 60), math.floor(seconds % 60))
+end
+
 local function updateEscaped()
 	escapedScreen.Visible = player:GetAttribute("Escaped") == true
+	if not escapedScreen.Visible then
+		return
+	end
+	local deaths = player:GetAttribute("Deaths") or 0
+	local line1 = string.format("Escaped in %s  \u{2022}  caught %d time%s", formatTime(player:GetAttribute("EscapeTime") or 0), deaths, deaths == 1 and "" or "s")
+	local line2
+	if gameState:GetAttribute("RoundState") == "Ending" then
+		line2 = string.format("New round in %d...", math.max(0, math.ceil((gameState:GetAttribute("ResetAt") or 0) - workspace:GetServerTimeNow())))
+	else
+		local playing, out = 0, 0
+		for _, p in Players:GetPlayers() do
+			if p:GetAttribute("InGame") then
+				playing += 1
+				if p:GetAttribute("Escaped") then
+					out += 1
+				end
+			end
+		end
+		line2 = string.format("Waiting for the others... (%d/%d escaped)", out, playing)
+	end
+	subtitle.Text = line1 .. "\n" .. line2
 end
 player:GetAttributeChangedSignal("Escaped"):Connect(updateEscaped)
-updateEscaped()
+task.spawn(function()
+	while true do
+		updateEscaped()
+		task.wait(0.25)
+	end
+end)
 
 -- Safe indicator ---------------------------------------------------------
 
