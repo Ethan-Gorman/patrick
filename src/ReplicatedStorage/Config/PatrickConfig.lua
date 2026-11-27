@@ -51,8 +51,8 @@ local PatrickConfig = {
 	HopHeight = 0.6,
 	HopRate = 7, -- hops per second-ish
 
-	-- Prints state changes to Output
-	Debug = true,
+	-- Prints state changes to Output (handy while tweaking; off for release)
+	Debug = false,
 }
 
 return PatrickConfig

@@ -145,7 +145,7 @@ make("TextLabel", {
 		"<b>Green rooms are safe.</b> He can't see you, catch you or come in.",
 		"",
 		"<b>SHIFT</b> sprint (uses stamina)    <b>C</b> crawl - through vents, quieter, harder to spot",
-		"<b>E</b> climb through smashed gaps in walls    <b>M</b> menu",
+		"<b>E</b> climb through smashed gaps in walls    <b>M</b> menu    <b>B</b> shop",
 	}, "\n"),
 }, howTo)
 
@@ -177,6 +177,26 @@ local function volumeRow(label: string, y: number, getGroup: () -> SoundGroup?, 
 end
 volumeRow("Music volume", 100, function() return SoundService:FindFirstChild("Music") end, "MusicVolume")
 volumeRow("Sound effects", 160, function() return Sfx.Group() end, "SfxVolume")
+
+-- Toggle: let other players' "Patrick Scare" purchases scare you (read by the Jumpscare script)
+if player:GetAttribute("AllowPrankScares") == nil then
+	player:SetAttribute("AllowPrankScares", true)
+end
+local prankRow = make("Frame", { Position = UDim2.fromOffset(40, 220), Size = UDim2.new(1, -80, 0, 44), BackgroundTransparency = 1, ZIndex = 21 }, settings)
+make("TextLabel", { Size = UDim2.new(0.6, 0, 1, 0), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = "Scares from other players", TextColor3 = TEXT, TextSize = 20, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 21 }, prankRow)
+local prankToggle = make("TextButton", { Position = UDim2.new(0.64, 0, 0, 2), Size = UDim2.fromOffset(110, 40), Font = Enum.Font.GothamBlack, TextColor3 = TEXT, TextSize = 20, ZIndex = 22 }, prankRow)
+make("UICorner", { CornerRadius = UDim.new(0, 6) }, prankToggle)
+local function refreshPrankToggle()
+	local on = player:GetAttribute("AllowPrankScares") ~= false
+	prankToggle.Text = on and "ON" or "OFF"
+	prankToggle.BackgroundColor3 = on and Color3.fromRGB(40, 120, 60) or Color3.fromRGB(60, 50, 50)
+end
+prankToggle.Activated:Connect(function()
+	Sfx.Play("Click")
+	player:SetAttribute("AllowPrankScares", player:GetAttribute("AllowPrankScares") == false)
+	refreshPrankToggle()
+end)
+refreshPrankToggle()
 
 -- Panels share a Back button that returns to whichever menu opened them
 local returnTo: Frame? = nil
@@ -306,7 +326,13 @@ end)
 button(mainButtons, "HOW TO PLAY", 2, function()
 	openPanel(howTo, main)
 end)
-button(mainButtons, "SETTINGS", 3, function()
+button(mainButtons, "SHOP", 3, function()
+	local shop = playerGui:FindFirstChild("Shop")
+	if shop then
+		shop.Panel.Visible = true -- the Shop script owns this panel
+	end
+end)
+button(mainButtons, "SETTINGS", 4, function()
 	openPanel(settings, main)
 end)
 

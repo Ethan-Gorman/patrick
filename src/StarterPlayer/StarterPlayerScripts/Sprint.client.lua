@@ -71,8 +71,14 @@ RunService.RenderStepped:Connect(function(dt)
 	local moving = humanoid.MoveDirection.Magnitude > 0.1
 	local crawling = player:GetAttribute("Crawling") == true -- set by MovementService
 	local sprinting = wantsSprint and moving and not exhausted and not crawling
+	-- Shop items: Speed Coil (multiplier while held), Energy Drink (no stamina drain)
+	local speedMultiplier = player:GetAttribute("SpeedMultiplier") or 1
+	local unlimited = workspace:GetServerTimeNow() < (player:GetAttribute("UnlimitedStaminaUntil") or 0)
 
-	if sprinting then
+	if sprinting and unlimited then
+		stamina = Config.MaxStamina
+		lastSprintTime = os.clock()
+	elseif sprinting then
 		stamina = math.max(0, stamina - Config.StaminaDrain * dt)
 		lastSprintTime = os.clock()
 		if stamina <= 0 then
@@ -87,15 +93,17 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	-- Speed
+	local baseSpeed
 	if sprinting then
-		humanoid.WalkSpeed = Config.SprintSpeed
+		baseSpeed = Config.SprintSpeed
 	elseif crawling then
-		humanoid.WalkSpeed = Config.CrawlSpeed
+		baseSpeed = Config.CrawlSpeed
 	elseif exhausted then
-		humanoid.WalkSpeed = Config.ExhaustedSpeed
+		baseSpeed = Config.ExhaustedSpeed
 	else
-		humanoid.WalkSpeed = Config.WalkSpeed
+		baseSpeed = Config.WalkSpeed
 	end
+	humanoid.WalkSpeed = baseSpeed * speedMultiplier
 
 	-- Camera: zoom out a little while sprinting
 	local camera = workspace.CurrentCamera

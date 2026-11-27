@@ -25,6 +25,7 @@ local Config = require(ReplicatedStorage.Config.PatrickConfig)
 local SafeZones = require(ReplicatedStorage.Shared.SafeZones)
 local MazeNav = require(script.Parent.MazeNav)
 local JumpscareEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Jumpscare")
+local Announce = ReplicatedStorage.Remotes:WaitForChild("Announce")
 
 local THINK_INTERVAL = 0.1 -- seconds between AI decisions
 local WAYPOINT_REACHED = 1.5 -- horizontal studs to count a path waypoint as reached (bigger = cuts corners into walls)
@@ -188,11 +189,16 @@ function PatrickAI:SetState(newState: string)
 	end
 end
 
+-- Carrot Bait (ShopService) sets DistractedUntil: he stands still eating and can't catch anyone
+function PatrickAI:IsDistracted(): boolean
+	return workspace:GetServerTimeNow() < (self.Model:GetAttribute("DistractedUntil") or 0)
+end
+
 function PatrickAI:ThinkLoop()
 	while self.Alive do
 		local now = os.clock()
-		if now < self.CaughtUntil then
-			-- Standing still for a moment after catching someone
+		if now < self.CaughtUntil or self:IsDistracted() then
+			-- Standing still: just caught someone, or eating a carrot
 			self.Humanoid:MoveTo(self.Root.Position)
 		else
 			self:Think(now)
@@ -507,7 +513,22 @@ end
 
 function PatrickAI:Catch(player: Player)
 	local character, humanoid, root = getTargetableCharacter(player)
-	if not character then
+	if not character or self:IsDistracted() then
+		return
+	end
+
+	-- Lucky Carrot (ShopService): this catch doesn't count - back to the start room
+	local lives = player:GetAttribute("ExtraLives") or 0
+	if lives > 0 then
+		player:SetAttribute("ExtraLives", lives - 1)
+		local spawn = workspace:FindFirstChildOfClass("SpawnLocation")
+		if spawn then
+			character:PivotTo(spawn.CFrame + Vector3.new(0, 3, 0))
+		end
+		Announce:FireClient(player, "\u{1F340} Your Lucky Carrot saved you!", Color3.fromRGB(140, 255, 160))
+		self:Log("caught", player.Name, "- saved by a Lucky Carrot")
+		self.CaughtUntil = os.clock() + Config.CatchCooldown
+		self:SetState("Patrol")
 		return
 	end
 

@@ -63,6 +63,11 @@ gameState:GetAttributeChangedSignal("LettuceCollected"):Connect(updateCounter)
 gameState:GetAttributeChangedSignal("LettuceTotal"):Connect(updateCounter)
 updateCounter()
 
+-- Server announcements (shop items, Lucky Carrot, etc.)
+ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Announce").OnClientEvent:Connect(function(text: string, color: Color3?)
+	showMessage(text, color)
+end)
+
 gameState:GetAttributeChangedSignal("ExitOpen"):Connect(function()
 	if gameState:GetAttribute("ExitOpen") then
 		showMessage("All the lettuce! The EXIT is open - RUN!", Color3.fromRGB(255, 220, 90))

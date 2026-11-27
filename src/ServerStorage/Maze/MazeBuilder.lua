@@ -775,9 +775,10 @@ local function makeLettuce(parent, index, ground: Vector3)
 	light.Parent = hitbox
 
 	CollectionService:AddTag(model, "Lettuce")
-	-- Stream the whole lettuce in at once, and remember where it belongs. (The client spins it;
-	-- reading its position mid-stream gave (0,0,0) and the lettuce vanished under the floor.)
-	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	-- Always stream the whole lettuce to every player (the Lettuce Radar shows them from anywhere),
+	-- and remember where it belongs. (The client spins it; reading its position mid-stream once
+	-- gave (0,0,0) and the lettuce vanished under the floor.)
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("Origin", model:GetPivot())
 	model.Parent = parent
 end
